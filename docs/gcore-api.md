@@ -22,6 +22,9 @@ marked as documented.
 - SSH with the setup script on Server 2025 worked about 3 minutes after the create
   command. The instance seems to restart once before the script has run: port 22
   first times out, then refuses, then times out again.
+- Six more Server 2025 instances with 100 GiB `standard` volumes took 166, 168 and 229
+  seconds until the SSH login worked on `g3aw-standard-8-16`, and 184, 199 and 200 on
+  `g3aw-standard-16-32`. The create command itself returned after 17 to 22 seconds.
 - After a stop and a start, SSH worked again within about 20 seconds.
 - Two of about 25 SSH connections in the first minutes broke off with "Software caused
   connection abort" before the server saw them. This could not be reproduced and is
