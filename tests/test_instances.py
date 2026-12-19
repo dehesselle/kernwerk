@@ -155,6 +155,8 @@ def test_windows_with_key_gets_password_and_script(kw, cloud):
     assert body["volumes"] == [
         {"source": "existing-volume", "volume_id": "vol-1", "boot_index": 0}
     ]
+    assert body["interfaces"] == [{"type": "external"}]
+    assert not cloud.calls("POST", PORTS)
     assert not cloud.calls("POST", INSTANCES)
 
 
@@ -266,7 +268,7 @@ def test_unknown_outcome_deletes_nothing(kw, cloud, answer):
     cloud.on("POST", V2, reply)
     code, _, err = kw(*WINDOWS, "--ssh-key", "me")
     assert code == 1 and "nothing was deleted" in err
-    assert "volume vol-1" in err and "port port-1" in err
+    assert "volume vol-1" in err
     # Sent once only, and the password is not lost if the instance does exist.
     (request,) = cloud.calls("POST", V2)
     assert json.loads(request.content)["password"] in err
@@ -390,3 +392,14 @@ def test_floating_ip_needs_one_private_interface(kw, cloud):
 def test_generated_passwords_are_accepted():
     for _ in range(200):
         assert windows.problem(windows.generate_password()) is None
+
+
+def test_own_image_without_a_distribution(kw, cloud):
+    nameless = image("img-own", "own") | {"os_distro": None}
+    cloud.listing(f"/cloud/v1/images/{HERE}", nameless)
+    own = ("instance", "create", "web", "--image", "own")
+    own += ("--flavor", "g2-standard-2-4", "--ssh-key", "me")
+    code, _, err = kw(*own, "--wait-ssh")
+    assert code == 1 and "which user" in err and not cloud.changes
+    code, out, _ = kw(*own)
+    assert code == 0 and "92.38.1.2" in out

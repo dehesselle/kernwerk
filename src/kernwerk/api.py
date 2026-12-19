@@ -22,7 +22,8 @@ from gcore import Gcore
 from .config import Context
 from .errors import KernwerkError, OutcomeUnknown, TaskFailed, WaitTimeout
 
-TASK_TIMEOUT = 1800.0
+TASK_TIMEOUT = 600.0
+REPORT_INTERVAL = 30.0
 POLL_INTERVAL = 2.0
 
 
@@ -176,8 +177,9 @@ class Cloud:
     def security_group(self, ref: str) -> Any:
         return find(self.security_groups(), ref, "security group")
 
-    def networks(self) -> list[Any]:
-        return list(self.client.cloud.networks.list(**self.here))
+    def networks(self, **filters: Any) -> list[Any]:
+        """The project's own networks; owned_by="any" adds shared and public ones."""
+        return list(self.client.cloud.networks.list(**self.here, **filters))
 
     def network(self, ref: str) -> Any:
         return find(self.networks(), ref, "network")
@@ -219,7 +221,7 @@ class Cloud:
         The SDK's own *_and_poll helpers wait only for the first task and
         raise a bare ValueError, so they are not used.
         """
-        deadline = time.monotonic() + timeout
+        start = last_report = time.monotonic()
         done = []
         for task_id in task_ids:
             while True:
@@ -232,17 +234,28 @@ class Cloud:
                 if task and task.state == "FINISHED":
                     done.append(task)
                     break
-                if time.monotonic() > deadline:
+                now = time.monotonic()
+                if now - start > timeout:
                     raise WaitTimeout(
                         f"{what} is still running after {timeout:.0f} s; "
                         f"see `kernwerk task show {task_id}`"
                     )
+                if now - last_report >= REPORT_INTERVAL:
+                    state = task.state if task else "no answer from Gcore"
+                    note(f"  {now - start:.0f} s: {what}: {state}")
+                    last_report = now
                 self._sleep(POLL_INTERVAL)
         return done
 
-    def created(self, task_ids: Iterable[str], kind: str, what: str) -> str:
+    def created(
+        self,
+        task_ids: Iterable[str],
+        kind: str,
+        what: str,
+        timeout: float = TASK_TIMEOUT,
+    ) -> str:
         """Wait, then return the ID of the one resource that was created."""
-        for task in self.wait(task_ids, what):
+        for task in self.wait(task_ids, what, timeout):
             ids = getattr(task.created_resources, kind, None)
             if ids:
                 return ids[0]

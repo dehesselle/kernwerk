@@ -84,3 +84,14 @@ def test_floating_ip_unassign_sends_null(kw, fake):
     fake.tasks(task("t"))
     assert kw("floating-ip", "unassign", "198.51.100.1")[0] == 0
     assert fake.body("PATCH", change) == {"port_id": None}
+
+
+def test_new_group_lets_nothing_in(kw, fake):
+    path = f"/cloud/v2/security_groups/{HERE}"
+    fake.on("POST", path, {"tasks": ["t"]})
+    fake.tasks(task("t", security_groups=["sg-1"]))
+    fake.on("GET", f"{GROUPS}/sg-1", group())
+    code, out, _ = kw("security-group", "create", "web")
+    assert code == 0 and "0 rule(s) for incoming" in out
+    rules = fake.body("POST", path)["rules"]
+    assert [r["direction"] for r in rules] == ["egress", "egress"]

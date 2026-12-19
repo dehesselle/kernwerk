@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+from ..errors import KernwerkError
 from .app import App, Resource, positive
 
 
@@ -16,7 +17,7 @@ def register(subparsers) -> None:
     p.add_argument(
         "--visibility",
         choices=("public", "private", "shared"),
-        help="private ones are your own",
+        help="your own images are usually shared, with yourself",
     )
     p = r.verb("show", show, "show an image")
     p.add_argument("image", help="ID or name")
@@ -75,11 +76,10 @@ def show(app: App, args) -> None:
     image = app.cloud.client.cloud.instances.images.get(
         image.id, **app.cloud.here, include_prices=True
     )
-    price = (
-        f"{image.price_per_month} {image.currency_code}/month"
-        if image.price_per_month is not None
-        else None
-    )
+    # Gcore prices public images too, but only storing one's own costs money.
+    price = None
+    if image.visibility != "public" and image.price_per_month is not None:
+        price = f"{image.price_per_month:.2f} {image.currency_code}/month"
     app.out.show(
         image,
         {
@@ -100,7 +100,10 @@ def show(app: App, args) -> None:
 
 
 def _created(app: App, name: str, response) -> None:
-    image_id = app.cloud.created(response.tasks, "images", f"Creating image {name!r}")
+    # Copying or downloading a whole disk can take long.
+    image_id = app.cloud.created(
+        response.tasks, "images", f"Creating image {name!r}", timeout=7200
+    )
     image = app.cloud.client.cloud.instances.images.get(image_id, **app.cloud.here)
     app.out.done(
         f"Image {image.name!r} ({image.id}) is created. It costs money until you "
@@ -111,6 +114,14 @@ def _created(app: App, name: str, response) -> None:
 
 def create(app: App, args) -> None:
     volume = app.cloud.volume(args.volume)
+    if volume.status == "in-use":
+        raise KernwerkError(
+            f"volume {volume.name!r} is attached, and Gcore makes images only from "
+            "volumes that are not, even if the instance is stopped. Copy it first:\n"
+            f"  kernwerk snapshot create SNAPSHOT --volume {volume.id}\n"
+            "  kernwerk volume create COPY --snapshot SNAPSHOT\n"
+            f"  kernwerk image create {args.name} --volume COPY"
+        )
     response = app.cloud.once.cloud.instances.images.create_from_volume(
         **app.cloud.here, name=args.name, volume_id=volume.id, os_type=args.os
     )

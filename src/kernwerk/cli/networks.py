@@ -62,9 +62,16 @@ def register(subparsers) -> None:
     r.verb("list", groups, "list security groups")
     p = r.verb("show", show_group, "show a security group's rules")
     p.add_argument("group", help="ID or name")
-    p = r.verb("create", create_group, "create a security group")
+    p = r.verb(
+        "create", create_group, "create a security group that lets nothing in yet"
+    )
     p.add_argument("name")
     p.add_argument("--description")
+    p.add_argument(
+        "--default-rules",
+        action="store_true",
+        help="start with Gcore's rules, which let everyone reach SSH and RDP",
+    )
     p = r.verb("delete", delete_group, "delete a security group")
     p.add_argument("group", help="ID or name")
     p = r.verb("add-rule", add_rule, "allow traffic")
@@ -156,7 +163,7 @@ def delete(app: App, args) -> None:
 
 
 def subnets(app: App, args) -> None:
-    names = {n.id: n.name for n in app.cloud.networks()}
+    names = {n.id: n.name for n in app.cloud.networks(owned_by="any")}
     app.out.list(
         app.cloud.subnets(),
         {
@@ -206,7 +213,7 @@ def delete_subnet(app: App, args) -> None:
 def ports(app: App, args) -> None:
     from ..api import addresses
 
-    names = {n.id: n.name for n in app.cloud.networks()}
+    names = {n.id: n.name for n in app.cloud.networks(owned_by="any")}
 
     def user(port) -> str | None:
         owner = port.attached_to or port.managed_by
@@ -255,7 +262,7 @@ def _port_id(app: App, args) -> str:
     if args.port:
         return app.cloud.port(args.port).id
     instance = app.cloud.instance(args.instance)
-    public = {n.id for n in app.cloud.networks() if n.external}
+    public = {n.id for n in app.cloud.networks(owned_by="any") if n.external}
     private = [i for i in instance.interfaces if i.network_id not in public]
     if len(private) != 1:
         raise KernwerkError(
@@ -349,7 +356,12 @@ def show_group(app: App, args) -> None:
 
 def create_group(app: App, args) -> None:
     cloud = app.cloud
-    extra = {"description": args.description} if args.description else {}
+    extra: dict = {"description": args.description} if args.description else {}
+    if not args.default_rules:
+        # Without rules, Gcore adds its own, which open SSH and RDP to everyone.
+        extra["rules"] = [
+            {"direction": "egress", "ethertype": ip} for ip in ("IPv4", "IPv6")
+        ]
     response = cloud.once.cloud.security_groups.create(
         **cloud.here, name=args.name, **extra
     )
@@ -357,9 +369,10 @@ def create_group(app: App, args) -> None:
         response.tasks, "security_groups", f"Creating security group {args.name!r}"
     )
     group = cloud.client.cloud.security_groups.get(group_id, **cloud.here)
+    incoming = [r for r in group.security_group_rules if r.direction == "ingress"]
     app.out.done(
         f"Security group {group.name!r} ({group.id}) is created with "
-        f"{len(group.security_group_rules)} rule(s).",
+        f"{len(incoming)} rule(s) for incoming traffic.",
         group,
     )
 
@@ -383,8 +396,8 @@ def add_rule(app: App, args) -> None:
         rule["description"] = args.description
     for network in args.cidr or ["0.0.0.0/0"]:
         v6 = ":" in network
-        if v6 and args.protocol == "icmp":
-            rule["protocol"] = "ipv6-icmp"
+        if args.protocol == "icmp":
+            rule["protocol"] = "ipv6-icmp" if v6 else "icmp"
         response = app.cloud.client.cloud.security_groups.rules.create(
             group.id,
             **app.cloud.here,

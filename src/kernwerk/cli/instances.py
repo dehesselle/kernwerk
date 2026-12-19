@@ -129,6 +129,14 @@ def register(subparsers) -> None:
     p.add_argument("--user", help="default: the user that the image sets up")
     _identity(p)
     p.add_argument("--private", action="store_true", help="use the private address")
+    p.add_argument(
+        "--ssh-option",
+        action="append",
+        default=[],
+        metavar="KEY=VALUE",
+        help="passed to ssh as -o, e.g. StrictHostKeyChecking=accept-new; may be "
+        "repeated",
+    )
     p.set_defaults(takes_command=True)
 
     verb("console", console, "print the address of the browser console")
@@ -225,6 +233,20 @@ def create(app: App, args) -> None:
     own = _read(args.user_data)
     if args.wait_ssh and not key:
         raise KernwerkError("--wait-ssh needs --ssh-key")
+    if args.identity and not args.identity.is_file():
+        raise KernwerkError(f"there is no key file {args.identity}")
+
+    # Settled now, because nothing may fail between creating the instance and
+    # showing its password.
+    try:
+        user = provision.user_for(image.os_type, image.os_distro)
+    except KernwerkError:
+        user = None  # an image of one's own that does not name its distribution
+        if args.wait_ssh:
+            raise KernwerkError(
+                f"image {image.name!r} does not say which user it sets up, so "
+                "--wait-ssh cannot log in"
+            ) from None
 
     password, user_data = args.password, own
     if is_windows:
@@ -265,7 +287,6 @@ def create(app: App, args) -> None:
         instance_id, project_id=cloud.project_id
     )
     addresses = provision.ips(instance) or provision.ips(instance, private=True)
-    user = provision.user_for(image.os_type, image.os_distro)
     # Shown before waiting for SSH: it is the only time Gcore or kernwerk tells.
     if app.out.json:
         login = {"user": user, "password": password}
@@ -285,7 +306,7 @@ def create(app: App, args) -> None:
         note("Waiting for the SSH login ...")
         # Windows starts more than once and installs things before SSH works.
         ssh.wait_for_login(
-            addresses[0], user, args.identity, 1200 if is_windows else 300
+            addresses[0], user, args.identity, 900 if is_windows else 180, note
         )
         note("The SSH login works.")
 
@@ -401,7 +422,9 @@ def ssh_(app: App, args) -> int:
     instance = app.cloud.instance(args.instance)
     host = _address(instance, args.private)
     user = args.user or login_user(app.cloud, instance)
-    return subprocess.call([*ssh.command(host, user, args.identity), *args.command])
+    options = [part for option in args.ssh_option for part in ("-o", option)]
+    argv = ssh.command(host, user, args.identity, options)
+    return subprocess.call([*argv, *args.command])
 
 
 def console(app: App, args) -> None:
@@ -417,4 +440,10 @@ def price(app: App, args) -> None:
     result = app.cloud.client.cloud.pricing.instances.get(
         instance.id, project_id=app.cloud.project_id
     )
+    if instance.status == "stopped":
+        # Gcore gives the same price as for a running instance.
+        print(
+            "The instance is stopped, so its flavor costs nothing right now.",
+            file=sys.stderr,
+        )
     app.out.show(result, _price_lines(result))

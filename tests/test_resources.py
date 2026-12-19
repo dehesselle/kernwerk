@@ -136,3 +136,9 @@ def test_help_does_not_load_the_sdk():
         "sys.exit('gcore' in sys.modules)"
     )
     assert subprocess.run([sys.executable, "-c", code], check=False).returncode == 0
+
+
+def test_image_of_an_attached_volume_is_refused_with_a_way_out(kw, fake):
+    fake.listing(VOLUMES, volume(instance="i-1"))
+    code, _, err = kw("image", "create", "own", "--volume", "data")
+    assert code == 1 and "snapshot create" in err and not fake.changes

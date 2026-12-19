@@ -20,6 +20,14 @@ from .errors import KernwerkError, PartlyDone, TaskFailed
 
 MAX_USER_DATA = 65535  # bytes, Gcore's limit before base64
 
+# Where the login is not named like the distribution, by Gcore's os_distro.
+LOGINS = {
+    "centos": "cloud-user",
+    "fedora-coreos": "core",
+    "opensuse": "sles",  # what Gcore calls its SLES images
+    "rockylinux": "rocky",
+}
+
 # Cleaning up goes on after any of these and reports what is left.
 _ANY_FAILURE = (gcore.GcoreError, KernwerkError, KeyboardInterrupt)
 
@@ -45,6 +53,11 @@ class Spec:
     @property
     def windows(self) -> bool:
         return self.image.os_type == "windows"
+
+    @property
+    def needs_v2(self) -> bool:
+        """Gcore's current create call takes a password or user data, not both."""
+        return bool(self.password and self.user_data)
 
     def ports(self) -> list[dict[str, Any]]:
         """One port per interface, the public one first."""
@@ -135,7 +148,7 @@ def create(cloud: Cloud, spec: Spec) -> str:
     started: list[_Started] = []
     made: dict[str, list[str]] = {"volumes": [], "ports": []}
     try:
-        note("Creating the volume and the network port ...")
+        note("Creating the boot volume ...")
         response = cloud.once.cloud.volumes.create(
             **cloud.here,
             source="image",
@@ -146,7 +159,8 @@ def create(cloud: Cloud, spec: Spec) -> str:
             tags=spec.tags,
         )
         started.append(_Started("volumes", response.tasks, "Creating the volume"))
-        for port in spec.ports():
+        # The older call takes no ports that exist already and makes its own.
+        for port in [] if spec.needs_v2 else spec.ports():
             response = cloud.once.cloud.ports.create(
                 **cloud.here,
                 **port,
@@ -185,8 +199,8 @@ def _settle(cloud: Cloud, started: list[_Started], made: dict[str, list[str]]) -
 
 
 def _request(cloud: Cloud, spec: Spec, volume_id: str, port_ids: list[str]) -> Any:
-    if spec.password and spec.user_data:
-        return _request_v2(cloud, spec, volume_id, port_ids)
+    if spec.needs_v2:
+        return _request_v2(cloud, spec, volume_id)
     extra: dict[str, Any] = {}
     # On Windows the key is in the user data; Gcore supports keys only on Linux.
     if spec.ssh_key and not spec.windows:
@@ -207,7 +221,7 @@ def _request(cloud: Cloud, spec: Spec, volume_id: str, port_ids: list[str]) -> A
     )
 
 
-def _request_v2(cloud: Cloud, spec: Spec, volume_id: str, port_ids: list[str]) -> Any:
+def _request_v2(cloud: Cloud, spec: Spec, volume_id: str) -> Any:
     """Gcore's older create call, which has no method in the SDK.
 
     Windows needs a password and, for SSH, user data too. The current call
@@ -215,6 +229,11 @@ def _request_v2(cloud: Cloud, spec: Spec, volume_id: str, port_ids: list[str]) -
     """
     from gcore.types.cloud import TaskIDList
 
+    groups = {"security_groups": [{"id": g} for g in spec.security_group_ids]}
+    interfaces = [
+        {"type": "any_subnet", **port} if port else {"type": "external"}
+        for port in spec.ports()
+    ]
     volumes = [volume_id, *spec.data_volume_ids]
     return cloud.once.post(
         f"/cloud/v2/instances/{cloud.project_id}/{cloud.region_id}",
@@ -228,7 +247,7 @@ def _request_v2(cloud: Cloud, spec: Spec, volume_id: str, port_ids: list[str]) -
                 for v, index in zip(volumes, [0] + [-1] * len(spec.data_volume_ids))
             ],
             "interfaces": [
-                {"type": "reserved_fixed_ip", "port_id": p} for p in port_ids
+                i | (groups if spec.security_group_ids else {}) for i in interfaces
             ],
             "password": spec.password,
             "user_data": _base64(spec.user_data or ""),
@@ -262,7 +281,7 @@ def _unknown(
     ]
     lines += [f"  {kind[:-1]} {i}" for kind, ids in made.items() for i in ids]
     lines += [f"  kernwerk task show {t}" for s in started for t in s.tasks]
-    if spec.windows and made["ports"]:
+    if spec.windows and made["volumes"]:
         lines.append(f"  If it exists, its Admin password is {spec.password}")
     return "\n".join(lines)
 
@@ -373,8 +392,8 @@ def login_user(cloud: Cloud, instance: Any) -> str:
 
 
 def user_for(os_type: str | None, distro: str | None) -> str:
-    if os_type == "windows" or distro == "windows":
+    if os_type == "windows" or (distro or "").startswith("windows"):
         return windows.ADMIN
     if not distro:
         raise KernwerkError("cannot tell the login name from the image; use --user")
-    return distro.lower()
+    return LOGINS.get(distro.lower(), distro.lower())
