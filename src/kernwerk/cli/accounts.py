@@ -28,6 +28,14 @@ def register(subparsers) -> None:
     )
     p.add_argument("--daily", action="store_true", help="one sum per day")
 
+    r = Resource(subparsers, "quota", "limits of the account and the region")
+    p = r.verb("list", quotas, "list limits and how much of them is used")
+    p.add_argument(
+        "--all",
+        action="store_true",
+        help="also those for services kernwerk does not cover",
+    )
+
     r = Resource(subparsers, "project", "projects")
     r.verb("list", projects, "list projects")
 
@@ -57,16 +65,61 @@ def show(app: App, args) -> None:
 
 
 def balance(app: App, args) -> None:
-    from ..billing import balances
+    from .. import billing
+
+    answer = billing.balance(app.cloud)
+    fields = {"Balance": [f"{b['amount']} {b['currency']}" for b in answer["balances"]]}
+    if open_costs := billing.uncollected(answer):
+        fields["Used, not collected yet"] = [
+            f"{amount:.4f} {currency}" for currency, amount in open_costs.items()
+        ]
+    app.out.show(answer, fields)
+
+
+# The quotas that matter for what kernwerk creates, with a divisor and unit.
+QUOTAS = {
+    "vm_count": ("Instances", 1, ""),
+    "cpu_count": ("vCPUs", 1, ""),
+    "ram": ("RAM", 1024, "GiB"),
+    "volume_count": ("Volumes", 1, ""),
+    "volume_size": ("Volume size", 1, "GiB"),
+    "volume_snapshots_count": ("Snapshots", 1, ""),
+    "volume_snapshots_size": ("Snapshot size", 1, "GiB"),
+    "image_count": ("Own images", 1, ""),
+    "image_size": ("Own image size", 1024**3, "GiB"),
+    "external_ip_count": ("Public IPs", 1, ""),
+    "floating_count": ("Floating IPs", 1, ""),
+    "network_count": ("Networks", 1, ""),
+    "subnet_count": ("Subnets", 1, ""),
+    "router_count": ("Routers", 1, ""),
+    "firewall_count": ("Security groups", 1, ""),
+    "keypair_count": ("SSH keys", 1, ""),
+    "project_count": ("Projects", 1, ""),
+}
+
+
+def quotas(app: App, args) -> None:
+    from .. import billing
+
+    rows = billing.quotas(app.cloud)
+    if not args.all:
+        order = list(QUOTAS)
+        rows = [r for r in rows if r["name"] in QUOTAS]
+        rows.sort(key=lambda r: order.index(r["name"]))
+
+    def amount(row, key: str) -> str:
+        _, divisor, unit = QUOTAS.get(row["name"], ("", 1, ""))
+        if row[key] is None:
+            return "-"
+        return f"{row[key] / divisor:g} {unit}".strip()
 
     app.out.list(
-        balances(app.cloud),
+        rows,
         {
-            "ACCOUNT": lambda b: b["acc"],
-            "SERVICE": lambda b: b["service"],
-            "CREDIT": lambda b: b["credit_amount"],
-            "DEBIT": lambda b: b["debit_amount"],
-            "UNIT": lambda b: b["unit_code"],
+            "QUOTA": lambda r: QUOTAS.get(r["name"], (r["name"],))[0],
+            "USED": lambda r: amount(r, "used"),
+            "LIMIT": lambda r: amount(r, "limit"),
+            "SCOPE": lambda r: r["scope"],
         },
     )
 

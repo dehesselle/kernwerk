@@ -209,14 +209,18 @@ every IPv4 address.
 kernwerk account show
 kernwerk account balance
 kernwerk account cost [--days N] [--by type|flavor|project|region] [--daily]
+kernwerk quota list [--all]
 kernwerk project list
 kernwerk region list
 kernwerk task list [--limit N]
 kernwerk task show TASK
 ```
 
-Gcore may refuse `account balance` even to an administrator's token
-([gcore-api.md](gcore-api.md)). The portal shows the balance in any case.
+`account balance` also shows what was used but not taken from the balance yet. Gcore
+collects it when it reaches 4 EUR. `account cost` lags behind that figure.
+
+`quota list` shows the limits of the account and the region, for example on vCPUs, RAM and
+public IPs, and how much is used. `--all` includes services kernwerk does not cover.
 
 Gcore bills by the minute. A stopped instance costs nothing for its flavor. Volumes,
 snapshots, your own images and IP addresses cost money until they are deleted. The prices

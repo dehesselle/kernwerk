@@ -93,12 +93,35 @@ So in Frankfurt-2, G3A is the cheaper choice for Windows by half. List prices wi
 elsewhere: G1 in Warsaw adds 0.0064 per vCPU and hour, G2 in Mumbai 0.0077.
 
 Gcore's billing page lists "VM Windows license: Separately", while the price page says it is
-included in the flavor. The price preview of a Windows instance has no line for a license.
-Whether the cost report shows one has not been checked yet, because costs appear there with
-a delay.
+included in the flavor. The metered amount fits the price page. Two Windows instances
+(4 vCPU / 8 GB) ran about 8 and 3 minutes, next to a few small Linux instances:
+
+| | EUR |
+| --- | --- |
+| Calculated from the logs, by the minute, with tax, no separate license | 0.0316 |
+| Metered by Gcore an hour later | 0.0319 |
+| The two Windows flavors alone, if started hours were billed | 0.2208 |
+
+So Windows is billed by the minute like Linux, and no license was charged on top. The cost
+report, which lists single resources, was still empty at that time.
 
 ## Balance
 
-`GET /billing/org/v1/accounting/balances` is documented, but the SDK has no method for it.
-It answered 403 "You do not have permission to perform this action" even for a token with
-the role Administrators. Which permission it wants is not documented.
+`GET /billing/v2/clients/me` returns the balance, and in `accounting_balances` what is
+metered but not collected (`expense.uncreated`). The Gcore portal uses this call. It is not
+documented, so it may change without notice.
+
+The documented `GET /billing/org/v1/accounting/balances` answers 403 "You do not have
+permission to perform this action", as do the documented calls for invoices and payment
+methods, even for a token with the role Administrators.
+
+## Quotas
+
+`GET /cloud/v2/client_quotas` (`quotas.get_all` in the SDK) returns limits and usage of the
+account and of every region. RAM is in MiB, volumes in GiB, images in bytes. A new account
+had 6 instances, 64 vCPUs, 64 GiB of RAM, 8 public IPs and one network per region.
+
+## Cost report
+
+The report ends before the day in `time_to` begins, so today's costs need tomorrow's date.
+`time_from` and `time_to` must not be the same day.

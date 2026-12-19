@@ -3,6 +3,7 @@
 # SPDX-License-Identifier: 0BSD
 
 import json
+from datetime import timedelta
 from types import SimpleNamespace
 
 import httpx
@@ -10,6 +11,7 @@ import pytest
 from conftest import PROJECT, REGION, TOKEN, task
 
 from kernwerk import api, config
+from kernwerk.billing import today
 from kernwerk.errors import KernwerkError, TaskFailed, WaitTimeout
 
 
@@ -85,22 +87,55 @@ def test_error_shows_detail_hint_and_fields(kw, fake):
     ]
 
 
-def test_balance_reads_every_page(kw, fake):
-    def page(request):
-        offset = int(request.url.params["offset"])
-        row = {
-            "acc": f"acc{offset}",
-            "service": "CLOUD",
-            "unit_code": "EUR",
-            "credit_amount": 1.5,
-            "debit_amount": None,
-        }
-        return {"count": 2, "results": [row]}
+def test_balance(kw, fake):
+    answer = {
+        "balances": [{"amount": "10.00", "currency": "EUR"}],
+        "accounting_balances": [
+            {
+                "acc": "expense.uncreated",
+                "unit_code": "currency.EUR",
+                "service": "CLOUD",
+                "credit_amount": None,
+                "debit_amount": 0.0318762,
+            }
+        ],
+    }
+    fake.on("GET", "/billing/v2/clients/me", answer)
+    code, out, _ = kw("account", "balance")
+    assert code == 0 and "10.00 EUR" in out and "0.0319 EUR" in out
 
-    fake.on("GET", "/billing/org/v1/accounting/balances", page)
-    code, out, _ = kw("account", "balance", "-o", "json")
+
+def test_changed_balance_answer_is_no_traceback(kw, fake):
+    fake.on("GET", "/billing/v2/clients/me", {"other": 1})
+    code, _, err = kw("account", "balance")
+    assert code == 1 and "portal" in err
+
+
+def test_quotas(kw, fake):
+    answer = {
+        "global_quotas": {"keypair_count_limit": 100, "keypair_count_usage": 1},
+        "regional_quotas": [
+            {"region_id": 8, "cpu_count_limit": 1, "cpu_count_usage": 1},
+            {
+                "region_id": REGION,
+                "cpu_count_limit": 64,
+                "cpu_count_usage": 4,
+                "ram_limit": 65536,
+                "ram_usage": 0,
+                "faas_cpu_count_limit": 5,
+                "faas_cpu_count_usage": 0,
+            },
+        ],
+    }
+    fake.on("GET", "/cloud/v2/client_quotas", answer)
+    code, out, _ = kw("quota", "list")
     assert code == 0
-    assert [row["acc"] for row in json.loads(out)] == ["acc0", "acc1"]
+    assert [line.split() for line in out.splitlines()[1:]] == [
+        ["vCPUs", "4", "64", "Luxembourg-2"],
+        ["RAM", "0", "GiB", "64", "GiB", "Luxembourg-2"],
+        ["SSH", "keys", "1", "100", "account"],
+    ]
+    assert "faas_cpu_count" in kw("quota", "list", "--all")[1]
 
 
 def test_cost_sums_days(kw, fake):
@@ -124,7 +159,16 @@ def test_cost_sums_days(kw, fake):
         ["instance", "2.0000", "EUR"],
         ["volume", "0.7500", "EUR"],
     ]
-    assert fake.body("POST", ".*breakdown")["enable_last_day"] is True
+
+
+def test_one_day_of_costs_is_today(kw, fake):
+    path = "/cloud/v2/cost_report/breakdown"
+    fake.on("POST", path, {"count": 0, "price_status": "show", "results": []})
+    assert kw("account", "cost", "--days", "1")[0] == 0
+    sent = fake.body("POST", path)
+    tomorrow = today() + timedelta(days=1)
+    assert sent["time_from"][:10] == today().isoformat()
+    assert sent["time_to"][:10] == tomorrow.isoformat()
 
 
 def test_options_work_before_and_after_the_command(kw, fake):
