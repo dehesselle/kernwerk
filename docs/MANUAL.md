@@ -11,7 +11,7 @@ A context stores an API token with a default project and region.
 ```sh
 kernwerk context create work            # asks for the token; then it is the active one
 kernwerk context create work < token    # or reads it from stdin
-kernwerk context set --region luxembourg-2 [--project NAME]
+kernwerk context set --region frankfurt-2 [--project NAME]
 kernwerk context list
 kernwerk context use other
 kernwerk context delete work

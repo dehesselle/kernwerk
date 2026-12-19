@@ -16,18 +16,18 @@ Requirements are Python 3.12+ and OpenSSH.
 uv tool install kernwerk
 kernwerk context create work                  # asks for an API token
 kernwerk region list
-kernwerk context set --region luxembourg-2
+kernwerk context set --region frankfurt-2
 
 kernwerk ssh-key create me --public-key-file ~/.ssh/id_ed25519.pub
 kernwerk image list --os linux
 kernwerk flavor list --os linux
-kernwerk instance create web --image ubuntu-24.04-x64 --flavor g2-standard-2-4 \
+kernwerk instance create web --image ubuntu-24.04-x64 --flavor g3a-standard-2-4 \
   --ssh-key me --wait-ssh
 kernwerk instance ssh web
 kernwerk instance delete web
 ```
 
-Windows works the same way, with a Windows image and a Windows flavor (`g2w-...`).
+Windows works the same way, with a Windows image and a Windows flavor (`g3aw-...`).
 `--ssh-key` then sets up OpenSSH on the instance.
 
 A stopped instance still costs money for its volumes and IP addresses. Only deleting it

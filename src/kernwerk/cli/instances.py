@@ -31,7 +31,7 @@ def register(subparsers) -> None:
     p.add_argument("name")
     p.add_argument("--image", required=True, help="ID or name")
     p.add_argument(
-        "--flavor", required=True, help="size; Windows has its own (g2w-...)"
+        "--flavor", required=True, help="size; Windows has its own (g3aw-...)"
     )
     p.add_argument(
         "--ssh-key",
