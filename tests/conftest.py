@@ -158,3 +158,79 @@ def kw(capsys, context):
         return code, out, err
 
     return call
+
+
+# resources
+
+HERE = f"{PROJECT}/{REGION}"
+
+
+def volume(id="vol-1", name="data", size=10, instance=None):
+    attachments = []
+    if instance:
+        attachments = [
+            {
+                "attachment_id": "att",
+                "server_id": instance,
+                "instance_name": instance,
+                "volume_id": id,
+            }
+        ]
+    return {
+        "id": id,
+        "name": name,
+        "size": size,
+        "status": "in-use" if instance else "available",
+        "volume_type": "standard",
+        "bootable": False,
+        "is_root_volume": False,
+        "attachments": attachments,
+        "region": "Luxembourg-2",
+        "region_id": REGION,
+        "project_id": PROJECT,
+        "created_at": NOW,
+        "tags": [],
+    }
+
+
+def snapshot(id="snap-1", volume_id="vol-1"):
+    return {"id": id, "name": id, "volume_id": volume_id, "size": 10}
+
+
+def network(id="net-1", name="private", external=False):
+    return {
+        "id": id,
+        "name": name,
+        "external": external,
+        "subnets": [],
+        "type": "vxlan",
+    }
+
+
+def image(id="img-linux", name="ubuntu-24.04-x64", os="linux", min_disk=10):
+    return {
+        "id": id,
+        "name": name,
+        "os_type": os,
+        "os_distro": "ubuntu" if os == "linux" else "windows",
+        "os_version": "1",
+        "architecture": "x86_64",
+        "min_disk": min_disk,
+        "min_ram": 1024,
+        "is_baremetal": False,
+        "visibility": "public",
+        "status": "active",
+        "created_at": NOW,
+    }
+
+
+def flavor(name="g2-standard-2-4", os="linux", vcpus=2, ram=4096):
+    return {
+        "name": name,
+        "os_type": os,
+        "vcpus": vcpus,
+        "ram_mib": ram,
+        "architecture": "x86_64",
+        "available": True,
+        "region_id": REGION,
+    }

@@ -84,7 +84,7 @@ class Cloud:
 
     @cached_property
     def regions(self) -> list[Any]:
-        return list(self.client.cloud.regions.list(limit=1000))
+        return list(self.client.cloud.regions.list())
 
     def find_region(self, ref: str) -> Any:
         return find(
@@ -133,6 +133,82 @@ class Cloud:
         """The arguments of SDK calls that work in one project and region."""
         return {"project_id": self.project_id, "region_id": self.region_id}
 
+    # resources by ID or name
+
+    def instances(self, **filters: Any) -> list[Any]:
+        """The project's instances: in every region unless --region is given."""
+        if self.region_given:
+            filters["region_ids"] = [self.region_id]
+        return list(
+            self.client.cloud.instances.list(project_id=self.project_id, **filters)
+        )
+
+    def instance(self, ref: str) -> Any:
+        return find(self.instances(), ref, "instance")
+
+    def images(self, **filters: Any) -> list[Any]:
+        return list(self.client.cloud.instances.images.list(**self.here, **filters))
+
+    def image(self, ref: str) -> Any:
+        return find(self.images(), ref, "image")
+
+    def ssh_keys(self) -> list[Any]:
+        return list(self.client.cloud.ssh_keys.list(project_id=self.project_id))
+
+    def ssh_key(self, ref: str) -> Any:
+        return find(self.ssh_keys(), ref, "SSH key")
+
+    def volumes(self) -> list[Any]:
+        return list(self.client.cloud.volumes.list(**self.here))
+
+    def volume(self, ref: str) -> Any:
+        return find(self.volumes(), ref, "volume")
+
+    def snapshots(self) -> list[Any]:
+        return list(self.client.cloud.volume_snapshots.list(**self.here))
+
+    def snapshot(self, ref: str) -> Any:
+        return find(self.snapshots(), ref, "snapshot")
+
+    def security_groups(self) -> list[Any]:
+        return list(self.client.cloud.security_groups.list(**self.here))
+
+    def security_group(self, ref: str) -> Any:
+        return find(self.security_groups(), ref, "security group")
+
+    def networks(self) -> list[Any]:
+        return list(self.client.cloud.networks.list(**self.here))
+
+    def network(self, ref: str) -> Any:
+        return find(self.networks(), ref, "network")
+
+    def subnets(self) -> list[Any]:
+        return list(self.client.cloud.networks.subnets.list(**self.here))
+
+    def subnet(self, ref: str) -> Any:
+        return find(self.subnets(), ref, "subnet")
+
+    def ports(self) -> list[Any]:
+        return list(
+            self.client.cloud.ports.list(
+                project_id=self.project_id, region_ids=[self.region_id]
+            )
+        )
+
+    def port(self, ref: str) -> Any:
+        return find(self.ports(), ref, "port", addresses)
+
+    def floating_ips(self) -> list[Any]:
+        return list(self.client.cloud.floating_ips.list(**self.here))
+
+    def floating_ip(self, ref: str) -> Any:
+        return find(
+            self.floating_ips(),
+            ref,
+            "floating IP",
+            lambda ip: [ip.floating_ip_address],
+        )
+
     # tasks
 
     def wait(
@@ -173,6 +249,11 @@ class Cloud:
         raise KernwerkError(f"{what} finished, but Gcore did not say what it created")
 
 
+def addresses(port: Any) -> list[str]:
+    """The fixed IP addresses of a port or of an instance's interface."""
+    return [a.ip_address for a in port.ip_assignments]
+
+
 def outcome_unknown(error: BaseException) -> bool:
     """Whether a failed request may have had an effect all the same."""
     return isinstance(
@@ -188,7 +269,13 @@ def outcome_unknown(error: BaseException) -> bool:
 def describe(error: gcore.APIError) -> str:
     """One readable message from an SDK error."""
     if isinstance(error, gcore.APIConnectionError):
-        return f"no answer from Gcore: {error.__cause__ or error.message}"
+        message = f"no answer from Gcore: {error.__cause__ or error.message}"
+        if error.request.method != "GET":
+            message += (
+                "\n  The request may have worked all the same. "
+                "Look before you repeat it."
+            )
+        return message
     body = error.body if isinstance(error.body, dict) else {}
     if isinstance(body.get("error"), dict):
         body = body["error"]
