@@ -1,12 +1,13 @@
 version = 1
 
 # Files that can't carry an SPDX comment, or shouldn't: docs stay clean when
-# rendered, uv.lock is regenerated.
+# rendered, uv.lock is regenerated, and the script is sent to instances as it is.
 [[annotations]]
 path = [
     "**.md",
     "uv.lock",
     ".python-version",
+    "src/kernwerk/windows-setup.ps1",
 ]
 SPDX-FileCopyrightText = "2026 René de Hesselle <dehesselle@web.de>"
 SPDX-License-Identifier = "0BSD"

@@ -21,7 +21,11 @@ class TaskFailed(KernwerkError):
         self.task = task
 
 
-class WaitTimeout(KernwerkError):
+class OutcomeUnknown(KernwerkError):
+    """Something may or may not have happened, so nothing may be cleaned up."""
+
+
+class WaitTimeout(OutcomeUnknown):
     """A task was still running when the time to wait was over."""
 
 

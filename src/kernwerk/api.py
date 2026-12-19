@@ -20,7 +20,7 @@ import gcore
 from gcore import Gcore
 
 from .config import Context
-from .errors import KernwerkError, TaskFailed, WaitTimeout
+from .errors import KernwerkError, OutcomeUnknown, TaskFailed, WaitTimeout
 
 TASK_TIMEOUT = 1800.0
 POLL_INTERVAL = 2.0
@@ -246,7 +246,7 @@ class Cloud:
             ids = getattr(task.created_resources, kind, None)
             if ids:
                 return ids[0]
-        raise KernwerkError(f"{what} finished, but Gcore did not say what it created")
+        raise OutcomeUnknown(f"{what} finished, but Gcore did not say what it created")
 
 
 def addresses(port: Any) -> list[str]:
@@ -261,7 +261,7 @@ def outcome_unknown(error: BaseException) -> bool:
         gcore.APIConnectionError
         | gcore.InternalServerError
         | gcore.APIResponseValidationError
-        | WaitTimeout
+        | OutcomeUnknown
         | KeyboardInterrupt,
     )
 

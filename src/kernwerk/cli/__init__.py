@@ -12,10 +12,10 @@ import sys
 
 from ..errors import KernwerkError
 from ..version_info import version
-from . import accounts, contexts, images, networks, ssh_keys, volumes
+from . import accounts, contexts, images, instances, networks, ssh_keys, volumes
 from .app import App, add_globals
 
-MODULES = (contexts, accounts, ssh_keys, images, volumes, networks)
+MODULES = (contexts, accounts, instances, images, ssh_keys, volumes, networks)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -35,7 +35,18 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def run(argv: list[str] | None = None) -> int:
-    args = build_parser().parse_args(argv)
+    argv = sys.argv[1:] if argv is None else argv
+    # What follows "--" is a command for `instance ssh`, whose options argparse
+    # must not touch.
+    command: list[str] = []
+    if "--" in argv:
+        split = argv.index("--")
+        argv, command = argv[:split], argv[split + 1 :]
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    if command and not getattr(args, "takes_command", False):
+        parser.error("only `instance ssh` takes a command after --")
+    args.command = command
     try:
         return args.run(App(args), args) or 0
     except KernwerkError as e:

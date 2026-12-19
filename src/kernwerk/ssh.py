@@ -8,6 +8,9 @@ from __future__ import annotations
 
 import shutil
 import subprocess
+import tempfile
+import time
+from collections.abc import Callable, Sequence
 from pathlib import Path
 
 from .errors import KernwerkError
@@ -51,3 +54,58 @@ def read_public_key(path: Path) -> str:
     if "PRIVATE KEY" in text or len(text.splitlines()) != 1:
         raise KernwerkError(f"{path} is not a public key (usually a .pub file)")
     return text
+
+
+def command(
+    host: str, user: str, identity: Path | None = None, options: Sequence[str] = ()
+) -> list[str]:
+    key = ["-i", str(identity), "-o", "IdentitiesOnly=yes"] if identity else []
+    return [program("ssh"), *options, *key, f"{user}@{host}"]
+
+
+def wait_for_login(
+    host: str,
+    user: str,
+    identity: Path | None,
+    timeout: float,
+    sleep: Callable[[float], None] = time.sleep,
+) -> None:
+    """Wait until a login with the key works.
+
+    The host key is neither checked nor stored here. Gcore reuses addresses, so
+    an old entry in known_hosts would make every attempt fail.
+    """
+    deadline = time.monotonic() + timeout
+    with tempfile.TemporaryDirectory() as folder:
+        known_hosts = Path(folder, "known_hosts").as_posix()
+        argv = command(
+            host,
+            user,
+            identity,
+            [
+                *("-o", "BatchMode=yes", "-o", "ConnectTimeout=5"),
+                *("-o", "StrictHostKeyChecking=no"),
+                *("-o", f'UserKnownHostsFile="{known_hosts}"'),
+            ],
+        )
+        while True:
+            try:
+                result = subprocess.run(
+                    [*argv, "exit 0"],
+                    stdin=subprocess.DEVNULL,
+                    capture_output=True,
+                    text=True,
+                    errors="replace",
+                    timeout=30,
+                    check=False,
+                )
+                if result.returncode == 0:
+                    return
+                reason = (result.stderr.strip().splitlines() or ["no reason given"])[-1]
+            except subprocess.TimeoutExpired:
+                reason = "ssh got no answer"
+            if time.monotonic() > deadline:
+                raise KernwerkError(
+                    f"no SSH login as {user}@{host} after {timeout:.0f} s: {reason}"
+                )
+            sleep(5)
