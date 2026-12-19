@@ -12,10 +12,10 @@ import sys
 
 from ..errors import KernwerkError
 from ..version_info import version
-from . import accounts, contexts, images, ssh_keys, volumes
+from . import accounts, contexts, images, networks, ssh_keys, volumes
 from .app import App, add_globals
 
-MODULES = (contexts, accounts, ssh_keys, images, volumes)
+MODULES = (contexts, accounts, ssh_keys, images, volumes, networks)
 
 
 def build_parser() -> argparse.ArgumentParser:
